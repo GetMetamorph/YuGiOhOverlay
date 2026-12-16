@@ -8,37 +8,66 @@
         <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <Grid MouseLeftButtonDown="Header_MouseLeftButtonDown" Background="Transparent">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <StackPanel>
                     <TextBlock Text="DUEL COMPANION" FontWeight="Bold" Foreground="{StaticResource Accent}" FontSize="12" />
                     <TextBlock Text="{Binding DeckName}" FontSize="20" FontWeight="SemiBold" Margin="0,4,0,8" />
-                    <TextBlock Text="{Binding Status}" Style="{StaticResource Caption}" />
                 </StackPanel>
                 <Button Grid.Column="1" Content="Réglages" Padding="10,6" VerticalAlignment="Top" Click="Settings_Click" Margin="8,0,0,0" />
                 <Button Grid.Column="2" Content="×" ToolTip="Masquer l’overlay et suspendre" Padding="9,6" VerticalAlignment="Top" Click="Hide_Click" Margin="6,0,0,0" />
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Status}" Style="{StaticResource Caption}" />
             </Grid>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,16,0,12">
+            <ScrollViewer x:Name="ContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,12,0,12" Padding="0,0,6,0">
                 <StackPanel>
                     <StackPanel Visibility="{Binding SearchVisibility}">
-                    <TextBlock Text="CARTES IDENTIFIÉES" FontSize="10" Foreground="{StaticResource Muted}" Margin="0,0,0,8" />
+                    <TextBlock Text="MAIN OBSERVÉE" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,0,0,6" />
                     <ItemsControl ItemsSource="{Binding Hand}">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate><DataTemplate>
-                            <Border Background="#24354A" CornerRadius="6" Padding="9,5" Margin="0,0,6,6">
-                                <TextBlock FontSize="12" MaxWidth="340"><Run Text="{Binding Name}" /><Run Text="  " /><Run Foreground="#72E3C2" Text="{Binding Confidence}" /></TextBlock>
+                            <Border Background="#24354A" CornerRadius="6" Padding="8,4" Margin="0,0,5,5"
+                                    MaxWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                <TextBlock FontSize="12" TextWrapping="Wrap">
+                                    <Run Text="{Binding Name, Mode=OneWay}" />
+                                    <Run>
+                                        <Run.Style>
+                                            <Style TargetType="Run">
+                                                <Setter Property="Text" Value="{Binding Confidence, Mode=OneWay}" />
+                                                <Setter Property="Foreground" Value="#72E3C2" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsConfirmed}" Value="False">
+                                                        <Setter Property="Text" Value="· en cours" />
+                                                        <Setter Property="Foreground" Value="#E3C995" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Run.Style>
+                                    </Run>
+                                </TextBlock>
                             </Border>
                         </DataTemplate></ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="COMBOS COMPATIBLES" FontSize="10" Foreground="{StaticResource Muted}" Margin="0,12,0,5" />
-                    <ListBox ItemsSource="{Binding Recommendations}" SelectedItem="{Binding SelectedSuggestion, Mode=TwoWay}" MaxHeight="110">
-                        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Combo.Title}" /></DataTemplate></ListBox.ItemTemplate>
+                    <TextBlock Text="{Binding Suggestions.Count, StringFormat='COMBOS COMPATIBLES · {0}'}" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,10,0,5" />
+                    <TextBlock Text="{Binding SearchHint}" Visibility="{Binding HintVisibility}" Foreground="#D0DFED" Margin="0,6" />
+                    <ListBox ItemsSource="{Binding Suggestions}" SelectedValuePath="Id" SelectedValue="{Binding SelectedSuggestionId, Mode=TwoWay}"
+                             MaxHeight="155" ScrollViewer.CanContentScroll="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate><DataTemplate>
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Length}" FontSize="11" Foreground="#BBD0E2" Margin="8,1,0,0" />
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding Starters}" Foreground="#8FE7CF" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DataTemplate></ListBox.ItemTemplate>
                     </ListBox>
                     </StackPanel>
-                    <Border Background="#162A32" CornerRadius="10" Padding="16" Margin="0,14,0,0" BorderBrush="#37625E" BorderThickness="1">
+                    <StackPanel Visibility="{Binding SelectionVisibility}">
+                    <Border Background="#162A32" CornerRadius="10" Padding="12" Margin="0,10,0,0" BorderBrush="#37625E" BorderThickness="1">
                         <StackPanel>
                             <TextBlock Text="{Binding StepLabel}" Foreground="{StaticResource Accent}" FontSize="11" FontWeight="Bold" />
-                            <TextBlock Text="{Binding ComboTitle}" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,10" />
-                            <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="4" Foreground="{StaticResource Accent}" Background="#28434A" Margin="0,0,0,14" />
+                            <TextBlock Text="{Binding ComboTitle}" Visibility="{Binding GuideVisibility}" FontSize="18" FontWeight="SemiBold" Margin="0,6,0,0" />
+                            <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="4" Foreground="{StaticResource Accent}" Background="#28434A" Margin="0,8,0,12" />
                             <ItemsControl ItemsSource="{Binding StepLines}">
                                 <ItemsControl.ItemTemplate><DataTemplate>
                                     <StackPanel>
@@ -47,9 +76,17 @@
                                                 <DataTrigger Binding="{Binding IsBranch}" Value="True"><Setter Property="BorderBrush" Value="#E3C995" /><Setter Property="BorderThickness" Value="1" /></DataTrigger>
                                             </Style.Triggers></Style></Border.Style>
                                             <StackPanel>
-                                                <TextBlock Text="{Binding Badge}" Foreground="{StaticResource Accent}" FontSize="11" FontWeight="SemiBold" />
+                                                <StackPanel.Resources>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="TextWrapping" Value="Wrap" />
+                                                        <Style.Triggers>
+                                                            <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Resources>
+                                                <TextBlock Text="{Binding Badge}" Foreground="{StaticResource Accent}" FontSize="12" FontWeight="SemiBold" />
                                                 <TextBlock Text="{Binding CardName}" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" />
-                                                <TextBlock Text="{Binding Detail}" Foreground="#D0DFED" FontSize="13" LineHeight="20" Margin="0,4,0,0" />
+                                                <TextBlock Text="{Binding Detail}" Foreground="#D0DFED" FontSize="14" LineHeight="20" Margin="0,4,0,0" />
                                             </StackPanel>
                                         </Border>
                                         <TextBlock Text="{Binding Connector}" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" FontSize="11" Margin="0,0,0,6">
@@ -61,7 +98,7 @@
                                 </DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock Text="{Binding NextStep}" Style="{StaticResource Caption}" Margin="0,10,0,0" />
-                            <TextBlock Text="{Binding Confidence}" Style="{StaticResource Caption}" Margin="0,12,0,0" />
+                            <TextBlock Text="{Binding Confidence}" Visibility="{Binding SearchVisibility}" Style="{StaticResource Caption}" Margin="0,8,0,0" />
                         </StackPanel>
                     </Border>
                     <TextBlock Text="{Binding Prerequisites}" Foreground="#E3C995" FontSize="12" Margin="0,12,0,0" />
@@ -69,6 +106,7 @@
                         <TextBlock Text="{Binding Notes}" Style="{StaticResource Caption}" Margin="0,8,0,0" />
                     </Expander>
                     <Button Content="{Binding Attribution}" Click="Source_Click" Margin="0,10,0,0" Padding="8,6" />
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
             <StackPanel Grid.Row="2">
@@ -77,12 +115,11 @@
                     <TextBlock Text="{Binding ExpectedOutcome}" Style="{StaticResource Caption}" />
                     <TextBlock Text="{Binding GuideStatus}" Foreground="#E3C995" FontSize="12" Margin="0,5,0,0" />
                 </StackPanel>
-                <TextBlock Text="{Binding GuideMode}" Style="{StaticResource Caption}" Margin="0,0,0,8" />
-                <Grid>
+                <Grid Visibility="{Binding SelectionVisibility}">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <Button Content="←" Click="Previous_Click" AutomationProperties.Name="Étape précédente" />
-                    <Button Grid.Column="1" Content="{Binding FollowLabel}" Click="Follow_Click" Padding="8,9" />
-                    <Button Grid.Column="2" Content="→" Click="Next_Click" AutomationProperties.Name="Étape suivante" Margin="0" />
+                    <Button Content="←" Click="Previous_Click" IsEnabled="{Binding CanGoBack}" AutomationProperties.Name="Étape précédente" />
+                    <Button Grid.Column="1" Content="{Binding FollowLabel}" Click="Follow_Click" Style="{StaticResource Primary}" Padding="8,9" />
+                    <Button Grid.Column="2" Content="→" Click="Next_Click" IsEnabled="{Binding CanGoForward}" AutomationProperties.Name="Étape suivante" Margin="0" />
                 </Grid>
                 <TextBlock x:Name="InteractionHint" Text="Passif · Ctrl+F1 pour interagir" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,12,0,0" />
             </StackPanel>

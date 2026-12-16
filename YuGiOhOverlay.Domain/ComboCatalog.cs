@@ -40,8 +40,14 @@ public readonly record struct NormalizedRect(double X, double Y, double Width, d
     }
 }
 
-public sealed record CardDetection(string? CardId, double Confidence, NormalizedRect Zone);
+public sealed record CardDetection(string? CardId, double Confidence, NormalizedRect Zone)
+{
+    public bool IsConfirmed { get; init; }
+}
 
 public sealed record BoardState(DateTimeOffset ObservedAt, IReadOnlyList<CardDetection> Hand, bool IsStable);
 
-public sealed record RecommendedAction(ComboRule Combo, double Confidence, string Explanation);
+public sealed record RecommendedAction(ComboRule Combo, double Confidence, string Explanation)
+{
+    public IReadOnlyList<CardRequirement> MatchedStarters { get; init; } = [];
+}

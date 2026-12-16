@@ -10,7 +10,8 @@ using YuGiOhOverlay.Domain;
 
 namespace YuGiOhOverlay.UI;
 
-public sealed record HandItem(string Name, string Confidence, NormalizedRect Zone);
+public sealed record HandItem(string Name, string Confidence, NormalizedRect Zone, bool IsConfirmed);
+public sealed record SuggestionRow(string Id, string Title, string Starters, string Length);
 
 public sealed class AssistantViewModel(Dispatcher dispatcher, GuideSession? session = null) : INotifyPropertyChanged, IOverlayPresenter
 {
@@ -30,23 +31,44 @@ public sealed class AssistantViewModel(Dispatcher dispatcher, GuideSession? sess
     public string DeckName => _catalog?.DeckName ?? "Aucun deck synchronisé";
     public IReadOnlyList<HandItem> Hand { get; private set; } = [];
     public IReadOnlyList<RecommendedAction> Recommendations { get; private set; } = [];
+    public IReadOnlyList<SuggestionRow> Suggestions { get; private set; } = [];
+    public string SearchHint { get; private set; } = "";
+    public Visibility HintVisibility => SearchHint.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility SelectionVisibility => Selected is null ? Visibility.Collapsed : Visibility.Visible;
+    public bool CanGoBack => StepIndex > 0 || Session.Snapshot.Completed;
+    public bool CanGoForward => Selected is not null && StepIndex + 1 < Selected.Combo.Actions.Count;
     public BitmapSource? DiagnosticImage { get; private set; }
     public string Timing { get; private set; } = "";
     public RecommendedAction? Selected => _selected;
-    public RecommendedAction? SelectedSuggestion
+    public string? SelectedSuggestionId
     {
-        get => IsFollowing ? null : Recommendations.FirstOrDefault(r => r.Combo.Id == Selected?.Combo.Id);
+        get => IsFollowing ? null : Selected?.Combo.Id;
         set
         {
-            if (IsFollowing || value is null || value.Combo.Id == Selected?.Combo.Id) return;
-            _selected = value;
+            if (IsFollowing || value is null || value == Selected?.Combo.Id) return;
+            if (Recommendations.FirstOrDefault(r => r.Combo.Id == value) is not { } choice) return;
+            _selected = choice;
             Refresh();
         }
     }
+    private string CardName(string? id) => _catalog?.Cards.FirstOrDefault(c => c.Id == id)?.Name ?? id ?? "Inconnue";
+    private string Starters(RecommendedAction recommendation) => string.Join(" + ", recommendation.MatchedStarters
+        .Select(r => (r.Count > 1 ? $"{r.Count} × " : "") + CardName(r.CardId)));
+    private void SetSuggestions(IReadOnlyList<RecommendedAction> actions, string hint = "")
+    {
+        SearchHint = hint;
+        Recommendations = actions;
+        // Keep ListBox containers and scroll position when only scores change.
+        var rows = actions.Select(r => new SuggestionRow(r.Combo.Id, GuideTextFormatter.PlainText(r.Combo.Title),
+            Starters(r), r.Combo.Actions.Count == 1 ? "1 étape" : $"{r.Combo.Actions.Count} étapes")).ToArray();
+        if (!Suggestions.SequenceEqual(rows)) Suggestions = rows;
+        if (!IsFollowing)
+            _selected = actions.FirstOrDefault(r => r.Combo.Id == Selected?.Combo.Id) ?? actions.FirstOrDefault();
+    }
     private int StepIndex => Session.Snapshot.StepIndex;
-    public string ComboTitle => Selected?.Combo.Title ?? "En attente d’une main compatible";
+    public string ComboTitle => GuideTextFormatter.PlainText(Selected?.Combo.Title ?? "");
     public string StepLabel => Selected is null ? "GUIDE DE COMBO" : Session.Snapshot.Completed ? "DERNIÈRE ÉTAPE OBSERVÉE" : $"ÉTAPE {StepIndex + 1} / {Selected.Combo.Actions.Count}";
-    public string StepText => Selected?.Combo.Actions.ElementAtOrDefault(StepIndex) ?? "Laisse la main visible et stable. Les cartes inconnues ne sont pas forcées vers une correspondance.";
+    public string StepText => Selected?.Combo.Actions.ElementAtOrDefault(StepIndex) ?? "";
     public IReadOnlyList<GuideLine> StepLines => GuideTextFormatter.Format(Selected?.Combo.GuideSteps?.ElementAtOrDefault(StepIndex), StepText);
     public string NextStep => Selected is not null && StepIndex + 1 < Selected.Combo.Actions.Count
         ? "Ensuite · " + GuideTextFormatter.Summary(Selected.Combo.GuideSteps?.ElementAtOrDefault(StepIndex + 1), Selected.Combo.Actions[StepIndex + 1]) : "Dernière étape du guide";
@@ -55,25 +77,23 @@ public sealed class AssistantViewModel(Dispatcher dispatcher, GuideSession? sess
         : Session.Snapshot.Cue is not { } cue ? "Cette étape nécessite une validation manuelle."
         : "À observer : " + string.Join(" + ", cue.Cards.Select(r => $"{r.Count} × {_catalog?.Cards.FirstOrDefault(c => c.Id == r.CardId)?.Name ?? r.CardId}"))
             + (cue.Area == ObservationArea.Hand ? " ajouté(s) à la main" : " apparu(s) sur ton terrain");
-    public string Confidence => IsFollowing ? "Recherche de nouveaux combos suspendue" : Selected is null ? "" : $"Score visuel {Selected.Confidence:P0} · tri par popularité";
-    public string Prerequisites => Selected is null ? "" : "Cartes requises : " + (Selected.Combo.RequiredCards.Count > 0
-        ? string.Join(" · ", Selected.Combo.RequiredCards) : "consulter les étapes") + "\nTerrain et ressources à vérifier.";
+    public string Confidence => Selected is null ? "" : $"Score visuel {Selected.Confidence:P0} · tri par popularité";
+    public string Prerequisites => Selected is null ? "" : (Selected.Combo.RequiredCards.Count > 0
+        ? "Cartes requises · " + string.Join(" · ", Selected.Combo.RequiredCards) + "\n" : "") + "Vérifie le terrain et les ressources.";
     public string Notes => GuideTextFormatter.PlainText(Selected?.Combo.Explanation ?? "");
     public string Attribution => _catalog?.DeckId == "demo" ? "Démo locale · données fictives" : Selected is null ? "Master Duel Meta" : "Master Duel Meta · " + Selected.Combo.Author;
     public string FollowLabel => IsFollowing ? "Quitter le combo" : "Suivre ce combo";
-    public string GuideMode => IsFollowing ? "Combo en cours · les suggestions sont arrêtées" : "Suggestion selon la main observée";
 
     public void SetCatalog(ComboCatalog catalog) { _catalog = catalog; Reset(); }
     public void Reset()
     {
-        Session.Exit(); Status = "Suspendu"; GuideStatus = ""; Timing = ""; _selected = null;
-        Hand = []; Recommendations = []; DiagnosticImage = null; Refresh();
+        Session.Exit(); Status = "Suspendu"; GuideStatus = ""; Timing = "";
+        Hand = []; SetSuggestions([]); DiagnosticImage = null; Refresh();
     }
     public void Suspend()
     {
         Session.RestartObservation();
-        if (!IsFollowing) _selected = null;
-        Status = "Suspendu"; Timing = ""; Hand = []; Recommendations = []; DiagnosticImage = null;
+        Status = "Suspendu"; Timing = ""; Hand = []; SetSuggestions([]); DiagnosticImage = null;
         GuideStatus = IsFollowing ? "Combo conservé · relance l’observation pour reprendre" : "";
         Refresh();
     }
@@ -82,19 +102,19 @@ public sealed class AssistantViewModel(Dispatcher dispatcher, GuideSession? sess
         if (IsFollowing) { ExitCombo(); return; }
         if (Selected is null) return;
         Session.Follow(Selected.Combo);
-        Hand = []; Recommendations = []; DiagnosticImage = null;
+        Hand = []; SetSuggestions([]); DiagnosticImage = null;
         Status = "Suivi du combo · recherche suspendue";
         GuideStatus = "Observation de l’étape en préparation";
         Refresh();
     }
     public void ExitCombo()
     {
-        Session.Exit(); _selected = null; Hand = []; Recommendations = []; DiagnosticImage = null;
+        Session.Exit(); Hand = []; SetSuggestions([]); DiagnosticImage = null;
         Status = "Observation · nouvelle stabilisation de la main"; GuideStatus = ""; Refresh();
     }
     public void MoveStep(int delta)
     {
-        if (Selected is null) return;
+        if (Selected is null || delta < 0 && !CanGoBack || delta > 0 && !CanGoForward) return;
         if (!IsFollowing) ToggleFollow();
         Session.Move(delta);
         GuideStatus = "Étape choisie manuellement · nouvelle observation";
@@ -106,12 +126,17 @@ public sealed class AssistantViewModel(Dispatcher dispatcher, GuideSession? sess
         if (result.SessionRevision is { } revision && revision != Session.Snapshot.Revision) return;
         Status = result.Status;
         GuideStatus = result.GuideStatus;
-        var observedCards = result.State.Hand.Select(d => new HandItem(
-            _catalog?.Cards.FirstOrDefault(c => c.Id == d.CardId)?.Name ?? "Unknown", $"{d.Confidence:P0}", d.Zone)).ToArray();
+        var observedCards = result.State.Hand.OrderBy(d => d.Zone.X).Select(d => new HandItem(
+            CardName(d.CardId), $"{d.Confidence:P0}", d.Zone, result.State.IsStable || d.IsConfirmed)).ToArray();
         Hand = IsFollowing ? [] : observedCards;
-        Recommendations = IsFollowing ? [] : result.Recommendations;
         if (!IsFollowing)
-            _selected = Recommendations.FirstOrDefault(r => r.Combo.Id == Selected?.Combo.Id) ?? Recommendations.FirstOrDefault();
+        {
+            var hint = result.Recommendations.Count > 0 || result.Area == ObservationArea.None || !result.State.IsStable && Hand.Count == 0 ? ""
+                : !result.State.IsStable ? "Garde la main visible pendant la confirmation des cartes."
+                : Hand.Count == 0 ? "Vérifie la zone de main et le deck sélectionné dans les réglages."
+                : "Aucun combo du deck ne correspond aux cartes confirmées.";
+            SetSuggestions(result.Recommendations, hint);
+        }
         DiagnosticImage = null;
         if (result.DiagnosticPng is { } bytes)
         {
@@ -126,7 +151,7 @@ public sealed class AssistantViewModel(Dispatcher dispatcher, GuideSession? sess
                 {
                     var box = new Rect(item.Zone.X * image.PixelWidth, item.Zone.Y * image.PixelHeight,
                         item.Zone.Width * image.PixelWidth, item.Zone.Height * image.PixelHeight);
-                    context.DrawRectangle(null, new Pen(Brushes.Aquamarine, 2), box);
+                    context.DrawRectangle(null, new Pen(item.IsConfirmed ? Brushes.Aquamarine : Brushes.Wheat, 2), box);
                     var label = new FormattedText(item.Name + " " + item.Confidence, CultureInfo.CurrentUICulture,
                         FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Brushes.White, 1);
                     var origin = new Point(box.Left, Math.Max(0, box.Top - label.Height));

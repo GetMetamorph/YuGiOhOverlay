@@ -6,10 +6,10 @@ namespace YuGiOhOverlay.Vision.Tests;
 
 public sealed class SiftRecognitionTests
 {
-    private static Mat Reference()
+    private static Mat Reference(int seed = 274)
     {
         var image = new Mat(300, 300, MatType.CV_8UC1, Scalar.All(25));
-        var random = new Random(274);
+        var random = new Random(seed);
         for (int n = 0; n < 180; n++)
         {
             var point = new Point(random.Next(15, 285), random.Next(15, 285));
@@ -38,6 +38,59 @@ public sealed class SiftRecognitionTests
         Assert.InRange(match.Zone.X, .22, .36);
         Assert.InRange(match.Zone.Y, .03, .2);
     }
+    [Theory]
+    [InlineData(72)]
+    [InlineData(84)]
+    [InlineData(96)]
+    [InlineData(110)]
+    public async Task SmallTiltedAndPartlyCoveredArtSurvivesDefaultThresholds(int size)
+    {
+        using var reference = Reference();
+        using var other = Reference(721);
+        using var small = new Mat();
+        Cv2.Resize(reference, small, new Size(size, size), interpolation: InterpolationFlags.Linear);
+        using var rotation = Cv2.GetRotationMatrix2D(new Point2f(size / 2, size / 2), -9, 1);
+        rotation.Set(0, 2, rotation.At<double>(0, 2) + 60);
+        rotation.Set(1, 2, rotation.At<double>(1, 2) + 25);
+        using var scene = new Mat();
+        Cv2.WarpAffine(small, scene, rotation, new Size(700, 150));
+        Cv2.Rectangle(scene, new Rect(60 + size * 4 / 5, 0, 40, 150), Scalar.All(90), -1);
+        using var recognizer = new SiftHandRecognizer([("a", Encode(reference)), ("b", Encode(other))], Options);
+        var result = Assert.Single(await recognizer.RecognizeAsync(Frame(scene), default));
+        Assert.Equal("a", result.CardId);
+        Assert.True(result.Confidence >= Options.MinimumConfidence, $"Score {result.Confidence}");
+        Assert.InRange(result.Zone.Width * scene.Width, size * .95, size * 1.3);
+        Assert.InRange(result.Zone.X * scene.Width, 40, 65);
+    }
+
+    [Fact]
+    public async Task FiveSmallCardsIncludeSeparateCopiesAndIgnoreAbsentArt()
+    {
+        using var scene = new Mat(150, 660, MatType.CV_8UC1, Scalar.All(15));
+        var templates = new List<(string, byte[])>();
+        var expected = new[] { "a", "b", "c", "a", "d" };
+        foreach (var id in new[] { "a", "b", "c", "d", "e" })
+        {
+            using var art = Reference(id[0] * 37);
+            templates.Add((id, Encode(art)));
+            using var small = new Mat();
+            Cv2.Resize(art, small, new Size(100, 100), interpolation: InterpolationFlags.Area);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (expected[i] != id) continue;
+                using var slot = new Mat(scene, new Rect(5 + i * 130, 10, 130, 130));
+                using var transform = Cv2.GetRotationMatrix2D(new Point2f(50, 50), 6 * (2 - i), 1);
+                transform.Set(0, 2, transform.At<double>(0, 2) + 15);
+                transform.Set(1, 2, transform.At<double>(1, 2) + 15);
+                Cv2.WarpAffine(small, slot, transform, slot.Size());
+            }
+        }
+        using var recognizer = new SiftHandRecognizer(templates, Options);
+        var results = await recognizer.RecognizeAsync(Frame(scene), default);
+        Assert.Equal(expected, results.OrderBy(d => d.Zone.X).Select(d => d.CardId));
+        Assert.All(results, d => Assert.True(d.Confidence >= Options.MinimumConfidence));
+    }
+
     [Fact]
     public async Task BlankImageIsUnknown()
     {

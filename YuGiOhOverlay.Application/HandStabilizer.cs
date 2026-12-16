@@ -4,12 +4,13 @@ namespace YuGiOhOverlay.Application;
 
 public sealed class HandStabilizer(RecognitionOptions options)
 {
-    private IReadOnlyList<CardDetection> _previous = [];
+    private sealed record Track(CardDetection Card, int Frames);
+    private List<Track> _previous = [];
     private string? _geometry;
     private DateTimeOffset? _lastFrame;
-    private int _streak;
+    private int _emptyFrames;
 
-    public void Reset() { _previous = []; _geometry = null; _streak = 0; _lastFrame = null; }
+    public void Reset() { _previous = []; _geometry = null; _emptyFrames = 0; _lastFrame = null; }
 
     public BoardState Observe(CapturedFrame frame, IReadOnlyList<CardDetection> detections)
     {
@@ -23,24 +24,30 @@ public sealed class HandStabilizer(RecognitionOptions options)
                 if (!list.Any(d => d.Zone.Overlap(detection.Zone) >= options.DuplicateOverlap)) list.Add(detection);
                 return list;
             });
-        var remaining = _previous.ToList();
-        bool same = _geometry == frame.GeometryKey && _lastFrame is { } last
-            && frame.CapturedAt > last && frame.CapturedAt - last <= TimeSpan.FromMilliseconds(options.MaximumAgeMilliseconds)
-            && current.Count == remaining.Count;
-        if (same)
+        if (_geometry != frame.GeometryKey || _lastFrame is not { } last || frame.CapturedAt <= last
+            || frame.CapturedAt - last > TimeSpan.FromMilliseconds(options.MaximumAgeMilliseconds))
+            Reset();
+
+        // Pair each visible copy at most once. A missing copy loses its history
+        // immediately, without resetting the other cards.
+        var next = new List<Track>(current.Count);
+        foreach (var detection in current.OrderBy(d => d.Zone.X))
         {
-            foreach (var detection in current)
+            var previous = _previous.Where(t => t.Card.CardId == detection.CardId)
+                .MaxBy(t => t.Card.Zone.Overlap(detection.Zone));
+            int frames = 1;
+            if (previous is not null && previous.Card.Zone.Overlap(detection.Zone) >= options.StableZoneOverlap)
             {
-                var index = remaining.FindIndex(d => d.CardId == detection.CardId
-                    && d.Zone.Overlap(detection.Zone) >= options.StableZoneOverlap);
-                if (index < 0) { same = false; break; }
-                remaining.RemoveAt(index);
+                frames = Math.Min(options.StableFrames, previous.Frames + 1);
+                _previous.Remove(previous);
             }
+            next.Add(new(detection with { IsConfirmed = frames >= options.StableFrames }, frames));
         }
-        _streak = same ? _streak + 1 : 1;
-        _previous = current;
+        _emptyFrames = next.Count == 0 ? Math.Min(options.StableFrames, _emptyFrames + 1) : 0;
+        _previous = next;
         _geometry = frame.GeometryKey;
         _lastFrame = frame.CapturedAt;
-        return new(frame.CapturedAt, current, _streak >= options.StableFrames);
+        return new(frame.CapturedAt, next.Select(t => t.Card).ToArray(),
+            next.Count == 0 ? _emptyFrames >= options.StableFrames : next.All(t => t.Card.IsConfirmed));
     }
 }

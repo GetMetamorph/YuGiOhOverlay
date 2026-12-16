@@ -64,8 +64,9 @@ public sealed class ObserveHand(
             if (expectedIds is not null) detections = detections.Where(d => d.CardId is not null && expectedIds.Contains(d.CardId)).ToArray();
             var recognizedMs = timer.Elapsed.TotalMilliseconds;
             if (guideSession?.Snapshot.Revision != guide?.Revision) return;
-            var state = stabilizer.Observe(frame, detections);
             var stale = frame.CapturedAt > clock.UtcNow || clock.UtcNow - frame.CapturedAt > TimeSpan.FromMilliseconds(options.MaximumAgeMilliseconds);
+            if (stale) stabilizer.Reset();
+            var state = stale ? new BoardState(frame.CapturedAt, [], false) : stabilizer.Observe(frame, detections);
             IReadOnlyList<RecommendedAction> recommendations = [];
             string guideStatus = "";
             var resultRevision = guide?.Revision;
@@ -82,7 +83,8 @@ public sealed class ObserveHand(
             }
             else if (!stale) recommendations = engine.Recommend(catalog, state, clock.UtcNow);
             var status = stale ? "Suspendu · analyse trop lente" : following ? "Suivi du combo · recherche suspendue"
-                : !state.IsStable ? "Observation · stabilisation" : state.Hand.Count == 0 ? "Observation · aucune carte identifiée" : "Observation · main analysée";
+                : !state.IsStable ? "Observation · confirmation en cours"
+                : state.Hand.Count == 0 ? "Observation · aucune carte identifiée" : "Observation · main analysée";
             await presenter.PresentAsync(new(status, state, recommendations,
                 options.Diagnostics ? frame.Png : null, timer.Elapsed.TotalMilliseconds, capturedMs,
                 recognizedMs - capturedMs, timer.Elapsed.TotalMilliseconds - recognizedMs, resultRevision, area, guideStatus), cancellationToken);

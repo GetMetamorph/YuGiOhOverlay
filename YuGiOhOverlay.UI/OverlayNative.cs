@@ -8,12 +8,20 @@ internal static class OverlayNative
     private const long Transparent = 0x20, NoActivate = 0x08000000, Layered = 0x80000;
     internal static void SetPassive(nint handle, bool passive)
     {
-        var style = GetWindowLongPtr(handle, ExtendedStyle).ToInt64() | Layered;
-        style = passive ? style | Transparent | NoActivate : style & ~(Transparent | NoActivate);
+        // WindowCapture requires the game to stay in the foreground, including
+        // while clicking a suggestion or navigating the guide.
+        var style = GetWindowLongPtr(handle, ExtendedStyle).ToInt64() | Layered | NoActivate;
+        style = passive ? style | Transparent : style & ~Transparent;
         SetWindowLongPtr(handle, ExtendedStyle, (nint)style);
     }
     internal static void ExcludeFromCapture(nint handle) => SetWindowDisplayAffinity(handle, 0x11);
-    internal static void Position(nint handle, int x, int y, int width, int height) => SetWindowPos(handle, new nint(-1), x, y, width, height, 0x0040);
+    internal static void Position(nint handle, int x, int y, int width, int height)
+    {
+        // Move the hidden HWND in physical pixels. ShowDialog owns visibility and activation.
+        const uint noActivate = 0x0010;
+        if (!SetWindowPos(handle, new nint(-1), x, y, width, height, noActivate))
+            throw new InvalidOperationException("Impossible de positionner le cadre de calibration sur le jeu.");
+    }
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint handle, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern nint SetWindowLongPtr(nint handle, int index, nint value);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint handle, nint after, int x, int y, int width, int height, uint flags);

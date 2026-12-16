@@ -16,9 +16,9 @@ Dans l'application :
 1. Essayer **la démo** pour découvrir l'interface sans capture, réseau ou jeu.
 2. Coller le lien **Combos & Counters** avec le deck sélectionné. Le lien Blue-Eyes est prérempli. **Synchroniser** importe les combos et met leurs illustrations en cache local.
 3. Sélectionner la fenêtre **Master Duel**. En mode fenêtré ou sans bordure, afficher une main puis **Calibrer** en traçant un rectangle contenant toutes ses illustrations visibles. Échap annule. Aucune capture n'est enregistrée pendant cette sélection.
-4. **Lancer l'observation**, puis remettre le jeu au premier plan. Le programme attend plusieurs observations cohérentes avant de suggérer un combo. Une fenêtre masquée, minimisée ou inactive suspend l'observation.
+4. **Lancer l'observation**, puis remettre le jeu au premier plan. L’overlay affiche les cartes de gauche à droite. La mention **en cours** laisse place au score visuel après confirmation. Chaque suggestion indique les cartes de départ reconnues, leurs quantités et le nombre d’étapes. Une fenêtre masquée, minimisée ou inactive suspend l'observation.
 5. Choisir une suggestion, lire les prérequis et **Suivre ce combo**. La liste des cartes de départ disparaît et la recherche de nouveaux combos s’arrête réellement. **Quitter le combo** reprend la recherche après une nouvelle stabilisation ; Suspendre conserve le guide et son étape.
-6. Pour suivre les invocations, utiliser aussi **Calibrer mon terrain** avant de lancer l’observation : sélectionner uniquement le terrain allié, sans la main ni le terrain adverse. Les ajouts à la main utilisent la zone de main déjà calibrée.
+6. Pour suivre les invocations, choisir **Calibrer mon terrain**. Tracer le terrain allié sans le terrain adverse ni la main indiquée en jaune. Relâcher pour enregistrer. Si le cadre devient rouge, corriger le tracé dans la même fenêtre. Un tracé valide interrompu peut être confirmé avec **Entrée** quand le message le propose. **Échap** conserve les réglages précédents.
 7. **Avancer automatiquement sur indice visuel** observe uniquement les cartes attendues par l’étape actuelle. Attendre l’indication **Prêt** avant de réaliser chaque étape pour établir son état initial. Désactiver cette case pour un suivi entièrement manuel. Les flèches restent disponibles pour corriger ou confirmer une étape.
 
 | Raccourci | Action |
@@ -27,11 +27,14 @@ Dans l'application :
 | Ctrl+F2 | Suspendre l'observation |
 | Ctrl+→ / Ctrl+← | Avancer/reculer dans le guide sélectionné |
 
+Après validation, les dimensions enregistrées apparaissent près du bouton. Rouvrir la calibration pour vérifier le cadre mémorisé en vert. Les calibrations de la main et du terrain sont indépendantes. Recalibrer pendant un guide suspend l’observation et conserve l’étape. Cliquer sur **Lancer l’observation** pour reprendre.
+
 Déplacer l'overlay par son en-tête en mode interactif. Il reste au-dessus des fenêtres et laisse passer les clics en mode passif. Éviter de le poser sur la main. Si Ctrl+F1 est déjà réservé, l'overlay reste interactif. Le bouton **Réglages** ramène à la configuration.
 
 ## Reconnaissance et limites
 
-- Les illustrations sont comparées par caractéristiques **SIFT**, avec contrôle géométrique RANSAC et consolidation sur plusieurs images. Aucun OCR, modèle IA ou GPU n'est nécessaire.
+- Les illustrations sont comparées par caractéristiques **SIFT**, avec contrôle géométrique RANSAC. Les zones de moins de 240 pixels de haut sont agrandies deux fois avant analyse si le budget de pixels le permet. Aucun OCR, modèle IA ou GPU n'est nécessaire.
+- Chaque exemplaire est confirmé séparément sur plusieurs images. Une détection intermittente ne masque plus les combos des autres cartes. Une carte de départ qui disparaît cesse immédiatement de compter. Une carte d’exclusion détectée avec un score suffisant bloque immédiatement le combo concerné.
 - La recherche porte sur les cartes référencées dans le catalogue du deck synchronisé. Une carte hors catalogue, trop recouverte, floue, animée ou avec une illustration alternative peut rester inconnue. Le nombre de cartes identifiées n'est pas une estimation du nombre total de cartes de la main.
 - Les scores sont des indicateurs géométriques, pas des probabilités calibrées. Les paramètres initiaux sont des valeurs de départ à mesurer sur de vrais duels.
 - La capture GDI vise uniquement la ROI de la fenêtre sélectionnée. Le plein écran exclusif peut donner une image noire ; utiliser le mode fenêtré sans bordure. La fenêtre doit rester visible et non recouverte par une autre application.

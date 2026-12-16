@@ -10,7 +10,7 @@
             <TextBlock Text="Connecte un deck, cadre la main, puis laisse l’overlay repérer les combos compatibles."
                        Style="{StaticResource Caption}" Margin="0,0,0,24" />
             <StackPanel x:Name="ConfigurationPanel">
-                <Border Style="{StaticResource Panel}">
+                <Border x:Name="CatalogPanel" Style="{StaticResource Panel}">
                     <StackPanel>
                         <TextBlock Text="01   Choisir les combos" FontSize="17" FontWeight="SemiBold" />
                         <TextBlock Text="Lien Combos &amp; Counters de Master Duel Meta" Style="{StaticResource Caption}" Margin="0,10,0,5" />
@@ -28,10 +28,10 @@
                 </Border>
                 <Border Style="{StaticResource Panel}">
                     <StackPanel>
-                        <TextBlock Text="02   Cadrer la main" FontSize="17" FontWeight="SemiBold" />
-                        <TextBlock Text="Choisis la fenêtre du jeu, puis trace un rectangle autour de toute ta main, illustrations comprises."
+                        <TextBlock Text="02   Cadrer la main et le terrain" FontSize="17" FontWeight="SemiBold" />
+                        <TextBlock Text="Choisis la fenêtre du jeu. Trace chaque zone séparément et relâche pour valider. La zone déjà définie apparaît en jaune."
                                    Style="{StaticResource Caption}" Margin="0,8,0,12" />
-                        <DockPanel>
+                        <DockPanel x:Name="TargetPanel">
                             <Button Content="Actualiser" DockPanel.Dock="Right" Click="Refresh_Click" Margin="8,0,0,0" />
                             <ComboBox x:Name="TargetCombo" MinHeight="34" AutomationProperties.Name="Fenêtre du jeu" />
                         </DockPanel>
@@ -43,7 +43,7 @@
                             <Button Content="Calibrer mon terrain" Click="CalibrateField_Click" />
                             <TextBlock x:Name="FieldCalibrationStatus" Text="Terrain non calibré" VerticalAlignment="Center" Style="{StaticResource Caption}" />
                         </WrapPanel>
-                        <TextBlock Text="Facultatif : cadre uniquement ton terrain, hors main et terrain adverse, pour suivre les invocations. Les autres étapes restent validables à la main." Style="{StaticResource Caption}" />
+                        <TextBlock Text="Le terrain allié sert au suivi des invocations. Laisse la main et le terrain adverse hors du rectangle. La calibration suspend l’observation et conserve ton étape." Style="{StaticResource Caption}" />
                         <CheckBox x:Name="DiagnosticsCheck" Content="Afficher le diagnostic en mémoire (aucune capture enregistrée)" />
                     </StackPanel>
                 </Border>

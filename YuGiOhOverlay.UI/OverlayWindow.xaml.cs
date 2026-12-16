@@ -20,6 +20,14 @@ public partial class OverlayWindow : Window
         InitializeComponent();
         _viewModel = viewModel; _settings = settings; _stop = stop;
         DataContext = viewModel;
+        var previousStep = viewModel.Session.Snapshot;
+        viewModel.PropertyChanged += (_, _) =>
+        {
+            var current = viewModel.Session.Snapshot;
+            if (previousStep.Combo != current.Combo || previousStep.StepIndex != current.StepIndex)
+                ContentScroll.ScrollToTop();
+            previousStep = current;
+        };
         SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(this).Handle;
@@ -50,6 +58,12 @@ public partial class OverlayWindow : Window
     }
     private nint WindowMessage(nint handle, int message, nint parameter, nint data, ref bool handled)
     {
+        const int WmMouseActivate = 0x0021, MaNoActivate = 3;
+        if (message == WmMouseActivate)
+        {
+            handled = true;
+            return MaNoActivate;
+        }
         if (message != 0x0312) return 0;
         switch ((int)parameter)
         {

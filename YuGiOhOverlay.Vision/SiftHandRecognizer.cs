@@ -57,7 +57,15 @@ public sealed class SiftHandRecognizer : ITargetedGameStateRecognizer, IDisposab
         if (scene.Empty() || (long)scene.Width * scene.Height > _options.MaximumImagePixels)
             throw new InvalidDataException("Zone de capture illisible ou trop grande.");
         using var descriptors = new Mat();
-        _features.DetectAndCompute(scene, null, out var points, descriptors);
+        // Small hand strips lose fine features at SIFT's first octave. Keep the
+        // geometry and RANSAC tolerances in the original capture coordinates.
+        var enlarge = scene.Height < 240 && (long)scene.Width * scene.Height * 4 <= _options.MaximumImagePixels;
+        using var enlarged = new Mat();
+        if (enlarge) Cv2.Resize(scene, enlarged, default, 2, 2, InterpolationFlags.Linear);
+        _features.DetectAndCompute(enlarge ? enlarged : scene, null, out var points, descriptors);
+        if (enlarge)
+            for (int i = 0; i < points.Length; i++)
+                points[i].Pt = new Point2f((points[i].Pt.X - .5f) / 2, (points[i].Pt.Y - .5f) / 2);
         if (descriptors.Empty()) return [];
         using var matcher = new BFMatcher(NormTypes.L2);
         var detections = new List<CardDetection>();
