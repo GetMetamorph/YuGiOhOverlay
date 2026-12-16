@@ -6,8 +6,12 @@ Assistant d'observation pour **Windows x64, .NET 8 et WPF** : capture de la zone
 
 ## Démarrer
 
+[Télécharger la dernière version Windows x64](https://github.com/GetMetamorph/YuGiOhOverlay/releases/latest). Extraire le ZIP puis lancer `YuGiOhOverlay.UI.exe`. Le runtime .NET est inclus.
+
+Pour démarrer depuis les sources avec le SDK .NET 8, utiliser les commandes suivantes.
+
 ```powershell
-git switch feature/automatic-hand-combo-overlay
+git switch main
 dotnet run --project YuGiOhOverlay.UI
 ```
 
@@ -15,10 +19,10 @@ Dans l'application :
 
 1. Essayer **la démo** pour découvrir l'interface sans capture, réseau ou jeu.
 2. Coller le lien **Combos & Counters** avec le deck sélectionné. Le lien Blue-Eyes est prérempli. **Synchroniser** importe les combos et met leurs illustrations en cache local.
-3. Sélectionner la fenêtre **Master Duel**. En mode fenêtré ou sans bordure, afficher une main puis **Calibrer** en traçant un rectangle contenant toutes ses illustrations visibles. La configuration se masque pendant le tracé. La zone déjà enregistrée apparaît en vert et l'autre zone en orange : les deux zones ne doivent pas se chevaucher. Une sélection refusée reste ouverte avec une explication ; elle n'efface aucun réglage. Échap annule. Aucune capture n'est enregistrée pendant cette sélection.
-4. **Lancer l'observation**, puis remettre le jeu au premier plan. Le programme attend plusieurs observations cohérentes avant de suggérer un combo. Une fenêtre masquée, minimisée ou inactive suspend l'observation.
+3. Sélectionner la fenêtre **Master Duel**. En mode fenêtré ou sans bordure, afficher une main puis **Calibrer** en traçant un rectangle contenant toutes ses illustrations visibles. La configuration se masque pendant le tracé. Échap annule. Aucune capture n'est enregistrée pendant cette sélection.
+4. **Lancer l'observation**, puis remettre le jeu au premier plan. L’overlay affiche les cartes de gauche à droite. La mention **en cours** laisse place au score visuel après confirmation. Chaque suggestion indique les cartes de départ reconnues, leurs quantités et le nombre d’étapes. Une fenêtre masquée, minimisée ou inactive suspend l'observation.
 5. Choisir une suggestion, lire les prérequis et **Suivre ce combo**. La liste des cartes de départ disparaît et la recherche de nouveaux combos s’arrête réellement. **Quitter le combo** reprend la recherche après une nouvelle stabilisation ; Suspendre conserve le guide et son étape.
-6. Pour suivre les invocations, utiliser aussi **Calibrer mon terrain** avant de lancer l’observation : sélectionner uniquement le terrain allié, sans la main ni le terrain adverse. Les ajouts à la main utilisent la zone de main déjà calibrée.
+6. Pour suivre les invocations, choisir **Calibrer mon terrain**. Tracer le terrain allié sans le terrain adverse ni la main indiquée en jaune. Relâcher pour enregistrer. Si le cadre devient rouge, corriger le tracé dans la même fenêtre. Un tracé valide interrompu peut être confirmé avec **Entrée** quand le message le propose. **Échap** conserve les réglages précédents.
 7. **Avancer automatiquement sur indice visuel** observe uniquement les cartes attendues par l’étape actuelle. Attendre l’indication **Prêt** avant de réaliser chaque étape pour établir son état initial. Désactiver cette case pour un suivi entièrement manuel. Les flèches restent disponibles pour corriger ou confirmer une étape.
 
 | Raccourci | Action |
@@ -27,11 +31,14 @@ Dans l'application :
 | Ctrl+F2 | Suspendre l'observation |
 | Ctrl+→ / Ctrl+← | Avancer/reculer dans le guide sélectionné |
 
+Après validation, les dimensions enregistrées apparaissent près du bouton. Rouvrir la calibration pour vérifier le cadre mémorisé en vert. Les calibrations de la main et du terrain sont indépendantes. Recalibrer pendant un guide suspend l’observation et conserve l’étape. Cliquer sur **Lancer l’observation** pour reprendre.
+
 Déplacer l'overlay par son en-tête en mode interactif. Il reste au-dessus des fenêtres et laisse passer les clics en mode passif. Éviter de le poser sur la main. Si Ctrl+F1 est déjà réservé, l'overlay reste interactif. Le bouton **Réglages** ramène à la configuration.
 
 ## Reconnaissance et limites
 
-- Les illustrations sont comparées par caractéristiques **SIFT**, avec contrôle géométrique RANSAC et consolidation sur plusieurs images. Les petites captures sont agrandies avant l'extraction des points : au maximum ×2 et dans un budget de 2 millions de pixels, sans réduire les seuils d'acceptation. Les grandes captures ne sont pas réduites. Cela aide certains petits détails, sans reconstruire une illustration invisible. Aucun OCR, modèle IA ou GPU n'est nécessaire.
+- Les illustrations sont comparées par caractéristiques **SIFT**, avec contrôle géométrique RANSAC. Par défaut, les petites captures sont agrandies jusqu’à ×2 dans un budget de 2 millions de pixels. Les grandes captures conservent leur taille. Aucun OCR, modèle IA ou GPU n'est nécessaire.
+- Chaque exemplaire est confirmé séparément sur plusieurs images. Une détection intermittente ne masque plus les combos des autres cartes. Une carte de départ qui disparaît cesse immédiatement de compter. Une carte d’exclusion détectée avec un score suffisant bloque immédiatement le combo concerné.
 - La recherche porte sur les cartes référencées dans le catalogue du deck synchronisé. Une carte hors catalogue, trop recouverte, floue, animée ou avec une illustration alternative peut rester inconnue. Le nombre de cartes identifiées n'est pas une estimation du nombre total de cartes de la main.
 - Les scores sont des indicateurs géométriques, pas des probabilités calibrées. Les paramètres initiaux sont des valeurs de départ à mesurer sur de vrais duels.
 - La capture GDI vise uniquement la ROI de la fenêtre sélectionnée. Le plein écran exclusif peut donner une image noire ; utiliser le mode fenêtré sans bordure. La fenêtre doit rester visible et non recouverte par une autre application.
@@ -95,6 +102,12 @@ dotnet test YuGiOhOverlay.UI.Tests -c Release
 Les tests couvrent conditions AND/OR, quantités, priorités, états inconnus/périmés, conflits et doublons, stabilisation, annulation, erreurs de capture simulées, JSON invalide/versionné, migration v2/v3 et import. Le suivi est testé avec des adaptateurs simulés : suspension réelle de la recherche, apparition stable, ancien résultat rejeté, changement de géométrie, progression unique et reprise de recherche après sortie. Les tests WPF couvrent le verrouillage du guide et la lisibilité des instructions. Les tests natifs de vision utilisent des illustrations synthétiques déterministes (rotation, échelle, double exemplaire, image vide), jamais une vraie capture ou un clic. Ils nécessitent Windows pour le runtime OpenCV inclus dans le projet de tests.
 
 La CI Windows compile, exécute les tests et publie un artefact `YuGiOhOverlay-windows-x64` contenant l'exécutable autonome. La validation en jeu et du rendu WPF reste à faire sur Windows ; voir [docs/validation.md](docs/validation.md).
+
+## Publier une version
+
+Intégrer les changements de `dev` dans `main`, puis ouvrir une demande de fusion de `main` vers `release`. Rédiger les notes de version destinées aux utilisateurs dans la description. Si elle est vide, le titre sera utilisé.
+
+La fusion dans `release` lance [Publish Windows release](.github/workflows/release.yml). Une demande fermée sans fusion ou un push direct ne publie rien. Le pipeline compile le commit fusionné, exécute les tests Windows et vérifie le démarrage de l’exécutable autonome. Après validation, il publie le ZIP Windows x64 et son empreinte SHA-256 dans les [versions GitHub](https://github.com/GetMetamorph/YuGiOhOverlay/releases). Le tag `v0.2.N` reprend le numéro d’exécution du workflow de publication.
 
 ## Dépendance ajoutée
 

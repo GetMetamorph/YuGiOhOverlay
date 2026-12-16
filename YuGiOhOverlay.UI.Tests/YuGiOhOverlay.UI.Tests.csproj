@@ -7,10 +7,15 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../YuGiOhOverlay.Application/YuGiOhOverlay.Application.csproj" />
+    <ProjectReference Include="../YuGiOhOverlay.Windows/YuGiOhOverlay.Windows.csproj" />
+    <ProjectReference Include="../YuGiOhOverlay.Infrastructure/YuGiOhOverlay.Infrastructure.csproj" />
     <!-- Test the production presenter without starting the self-contained application. -->
     <Compile Include="../YuGiOhOverlay.UI/AssistantViewModel.cs" Link="AssistantViewModel.cs" />
+    <Compile Include="../YuGiOhOverlay.UI/CalibrationWindow.cs" Link="CalibrationWindow.cs" />
+    <Compile Include="../YuGiOhOverlay.UI/OverlayNative.cs" Link="OverlayNative.cs" />
     <Compile Include="../YuGiOhOverlay.UI/GuideTextFormatter.cs" Link="GuideTextFormatter.cs" />
     <Content Include="../YuGiOhOverlay.UI/OverlayWindow.xaml" Link="Fixtures/OverlayWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../YuGiOhOverlay.UI/Theme.xaml" Link="Fixtures/Theme.xaml" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
     <PackageReference Include="xunit" Version="2.5.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />

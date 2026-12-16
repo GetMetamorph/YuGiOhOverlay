@@ -86,6 +86,47 @@ public sealed class GuideSelectionTests
     });
 
     [Fact]
+    public Task OverlayLaysOutHandAndGuideAtMinimumWidth() => OnDispatcher(async dispatcher =>
+    {
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
+        var overlay = XDocument.Load(Path.Combine(fixtures, "OverlayWindow.xaml")).Root!;
+        var theme = XDocument.Load(Path.Combine(fixtures, "Theme.xaml")).Root!;
+        var content = overlay.Element(presentation + "Border")!;
+        content.Descendants().Attributes().Where(a => a.Name.LocalName is "Click" or "MouseLeftButtonDown").Remove();
+        var wrapper = new XElement(presentation + "Grid", new XAttribute(XNamespace.Xmlns + "x", xaml),
+            new XElement(presentation + "Grid.Resources", theme), content);
+        var grid = (Grid)XamlReader.Parse(wrapper.ToString());
+        var (model, _, action) = Create(dispatcher);
+        grid.DataContext = model;
+        var size = new System.Windows.Size((double)overlay.Attribute("MinWidth")!, 650);
+        var scroll = (ScrollViewer)grid.FindName("ContentScroll");
+        async Task Layout()
+        {
+            await Flush(dispatcher);
+            grid.Measure(size);
+            grid.Arrange(new System.Windows.Rect(size));
+            grid.UpdateLayout();
+            await Flush(dispatcher);
+            Assert.True(scroll.ViewportHeight > 100);
+            Assert.Equal(0, scroll.ScrollableWidth);
+        }
+        CardDetection card = new("demo-a", .91, new(.1, .1, .2, .8)) { IsConfirmed = true };
+        var suggestion = action with { MatchedStarters = [new("demo-a", 1)] };
+        await model.PresentAsync(new("Observation", new(DateTimeOffset.UtcNow, [card], true), [suggestion]), default);
+        await Layout();
+        var search = (StackPanel)((StackPanel)scroll.Content).Children[0];
+        var hand = Assert.Single(search.Children.OfType<ItemsControl>().Where(c => c is not ListBox));
+        Assert.True(hand.ActualHeight > 0);
+        Assert.Equal(action.Combo.Id, Assert.Single(search.Children.OfType<ListBox>()).SelectedValue);
+        model.ToggleFollow();
+        await Layout();
+        Assert.Equal(System.Windows.Visibility.Collapsed, search.Visibility);
+        Assert.True(scroll.ExtentHeight > 0);
+    });
+
+    [Fact]
     public Task FollowingGuideSurvivesHandChangeAndListReset() => OnDispatcher(async dispatcher =>
     {
         var (model, list, action) = Create(dispatcher);
@@ -116,10 +157,59 @@ public sealed class GuideSelectionTests
         await Flush(dispatcher);
 
         Assert.Equal(next, model.Selected);
-        Assert.Equal(next, list.SelectedItem);
+        Assert.Equal(next.Combo.Id, list.SelectedValue);
         await Present(model, []);
         await Flush(dispatcher);
         Assert.Null(model.Selected);
+    });
+
+    [Fact]
+    public Task ManualSelectionSurvivesScoreAndListChangesAndShowsActualStarters() => OnDispatcher(async dispatcher =>
+    {
+        var (model, list, first) = Create(dispatcher);
+        var second = first with
+        {
+            Combo = first.Combo with { Id = "second", Title = "Autre chemin" },
+            MatchedStarters = [new("demo-a", 2), new("demo-b", 1)]
+        };
+        await Present(model, [first, second]);
+        await Flush(dispatcher);
+        Assert.Equal("2 × Carte Démo A + Carte Démo B", model.Suggestions[1].Starters);
+        list.SelectedIndex = 1;
+        await Flush(dispatcher);
+        Assert.Equal(second, model.Selected);
+        var rows = list.ItemsSource;
+        await Present(model, [first, second with { Confidence = .83 }]);
+        await Flush(dispatcher);
+        Assert.Same(rows, list.ItemsSource);
+        Assert.Equal(.83, model.Selected!.Confidence);
+        await Present(model, [second, first]);
+        await Flush(dispatcher);
+        Assert.Equal(0, list.SelectedIndex);
+        Assert.Equal(second, model.Selected);
+        await Present(model, [first]);
+        await Flush(dispatcher);
+        Assert.Equal(first.Combo.Id, list.SelectedValue);
+        Assert.Equal(first, model.Selected);
+    });
+
+    [Fact]
+    public Task HandKeepsScreenOrderAndEmptySearchHidesGuide() => OnDispatcher(async dispatcher =>
+    {
+        var (model, _, _) = Create(dispatcher);
+        CardDetection left = new("demo-b", .82, new(.1, .1, .2, .8)) { IsConfirmed = true };
+        CardDetection right = new("demo-a", .99, new(.6, .1, .2, .8));
+        await model.PresentAsync(new("Observation", new(DateTimeOffset.UtcNow, [right, left], false), []), default);
+        Assert.Equal("Carte Démo B", model.Hand[0].Name);
+        Assert.True(model.Hand[0].IsConfirmed);
+        Assert.False(model.Hand[1].IsConfirmed);
+        Assert.Contains("confirmation", model.SearchHint);
+        await model.PresentAsync(new("Observation", new(DateTimeOffset.UtcNow, [left], true), []), default);
+        Assert.Contains("Aucun combo", model.SearchHint);
+        Assert.Equal(System.Windows.Visibility.Collapsed, model.SelectionVisibility);
+        Assert.False(model.CanGoForward);
+        await Present(model, []);
+        Assert.Contains("zone de main", model.SearchHint);
     });
 
     [Fact]
@@ -171,10 +261,10 @@ public sealed class GuideSelectionTests
         var catalog = new DemoSession().Catalog;
         var model = new AssistantViewModel(dispatcher);
         model.SetCatalog(catalog);
-        var list = new ListBox { DataContext = model };
-        list.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(model.Recommendations)));
-        list.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty,
-            new Binding(nameof(model.SelectedSuggestion)) { Mode = BindingMode.TwoWay });
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var document = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "OverlayWindow.xaml"));
+        var list = (ListBox)XamlReader.Parse(Assert.Single(document.Descendants(presentation + "ListBox")).ToString());
+        list.DataContext = model;
         return (model, list, new(catalog.Rules[0], .95, "Synthetic hand"));
     }
 
@@ -183,7 +273,7 @@ public sealed class GuideSelectionTests
 
     private static Task Flush(Dispatcher dispatcher) => dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle).Task;
 
-    private static async Task OnDispatcher(Func<Dispatcher, Task> test)
+    internal static async Task OnDispatcher(Func<Dispatcher, Task> test)
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>

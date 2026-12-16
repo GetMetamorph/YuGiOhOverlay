@@ -19,6 +19,33 @@ public sealed record TargetWindow(nint Handle, uint ProcessId, string Title)
 }
 public sealed record ClientGeometry(int X, int Y, int Width, int Height, uint Dpi);
 
+public static class CaptureProfileGeometry
+{
+    public static bool Matches(this CaptureProfile profile, ClientGeometry geometry) => profile.Hand.IsValid && profile.AspectRatio > 0 && double.IsFinite(profile.AspectRatio)
+        && Math.Abs(geometry.Width / (double)geometry.Height / profile.AspectRatio - 1) <= 0.01 && profile.Dpi == geometry.Dpi;
+
+    public static Rectangle Bounds(this CaptureProfile profile, ClientGeometry geometry)
+    {
+        var roi = profile.Hand;
+        // Round shared edges once so two adjacent regions stay adjacent on resize.
+        int X(double x) => Math.Clamp((int)Math.Round(geometry.Width * x), 0, geometry.Width);
+        int Y(double y) => Math.Clamp((int)Math.Round(geometry.Height * y), 0, geometry.Height);
+        return Rectangle.FromLTRB(X(roi.X), Y(roi.Y), X(roi.X + roi.Width), Y(roi.Y + roi.Height));
+    }
+
+    public static Rectangle CaptureBounds(this CaptureProfile profile, ClientGeometry geometry, int maximumPixels, ObservationArea area)
+    {
+        var field = area == ObservationArea.AlliedField;
+        if (!profile.Matches(geometry))
+            throw new InvalidOperationException(field ? "recalibrer le terrain allié après le changement de ratio ou DPI"
+                : "recalibrer la main après le changement de ratio ou DPI");
+        var bounds = profile.Bounds(geometry);
+        if (bounds.Width < 1 || bounds.Height < 1 || (long)bounds.Width * bounds.Height > maximumPixels)
+            throw new InvalidOperationException(field ? "zone de terrain allié invalide ou trop grande" : "zone de main invalide ou trop grande");
+        return bounds;
+    }
+}
+
 public static class WindowCatalog
 {
     public static IReadOnlyList<TargetWindow> List()
@@ -36,34 +63,38 @@ public static class WindowCatalog
         return windows;
     }
 
+    public static void ShowForCalibration(TargetWindow target)
+    {
+        Geometry(target);
+        // The calibration dialog needs keyboard focus. Raise the game behind it
+        // without requesting foreground activation from another process.
+        const uint noSize = 0x0001, noMove = 0x0002, noActivate = 0x0010;
+        if (!Native.SetWindowPos(target.Handle, 0, 0, 0, 0, 0, noSize | noMove | noActivate))
+            throw new InvalidOperationException("Impossible d’afficher la fenêtre du jeu pour la calibration.");
+    }
+
     public static ClientGeometry Geometry(TargetWindow target)
     {
         Native.GetWindowThreadProcessId(target.Handle, out var pid);
-        if (pid != target.ProcessId || !Native.IsWindow(target.Handle) || Native.IsIconic(target.Handle)
+        if (pid != target.ProcessId || !Native.IsWindow(target.Handle) || !Native.IsWindowVisible(target.Handle) || Native.IsIconic(target.Handle)
             || !Native.GetClientRect(target.Handle, out var rect) || rect.Right <= 0 || rect.Bottom <= 0)
-            throw new InvalidOperationException("fenêtre cible indisponible");
+            throw new InvalidOperationException("fenêtre cible indisponible · restaure le jeu et vérifie la fenêtre sélectionnée");
         var point = new Native.Point();
         if (!Native.ClientToScreen(target.Handle, ref point)) throw new InvalidOperationException("position de fenêtre indisponible");
         return new(point.X, point.Y, rect.Right, rect.Bottom, Native.GetDpiForWindow(target.Handle));
     }
 }
 
-public sealed class WindowCapture(TargetWindow target, CaptureProfile profile, IClock clock, int maximumPixels) : IScreenCapture
+public sealed class WindowCapture(TargetWindow target, CaptureProfile profile, IClock clock, int maximumPixels,
+    ObservationArea area = ObservationArea.Hand) : IScreenCapture
 {
     public Task<CapturedFrame> CaptureAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Native.GetForegroundWindow() != target.Handle) throw new InvalidOperationException("remettre le jeu au premier plan");
         var geometry = WindowCatalog.Geometry(target);
-        if (!profile.Hand.IsValid || profile.AspectRatio <= 0 || !double.IsFinite(profile.AspectRatio)
-            || Math.Abs(geometry.Width / (double)geometry.Height / profile.AspectRatio - 1) > 0.01
-            || profile.Dpi != geometry.Dpi) throw new InvalidOperationException("recalibrer la main après le changement de ratio ou DPI");
-        var roi = profile.Hand;
-        int x = (int)(geometry.Width * roi.X), y = (int)(geometry.Height * roi.Y);
-        int width = Math.Min(geometry.Width - x, (int)(geometry.Width * roi.Width));
-        int height = Math.Min(geometry.Height - y, (int)(geometry.Height * roi.Height));
-        if (width < 1 || height < 1 || (long)width * height > maximumPixels)
-            throw new InvalidOperationException("zone de main invalide ou trop grande");
+        var bounds = profile.CaptureBounds(geometry, maximumPixels, area);
+        int x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height;
         var capturedAt = clock.UtcNow;
         using var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb);
         using (var graphics = Graphics.FromImage(bitmap))
@@ -102,6 +133,7 @@ internal static class Native
     [DllImport("user32.dll")] internal static extern bool ClientToScreen(nint handle, ref Point point);
     [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(nint handle);
     [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] internal static extern bool SetWindowPos(nint handle, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] internal static extern nint GetDC(nint handle);
     [DllImport("user32.dll")] internal static extern int ReleaseDC(nint handle, nint dc);
     [DllImport("gdi32.dll")] internal static extern bool BitBlt(nint destination, int x, int y, int width, int height, nint source, int sourceX, int sourceY, uint operation);

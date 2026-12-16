@@ -15,21 +15,18 @@ public sealed class CompositionRoot : IDisposable
     private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(25) };
     private readonly IClock _clock = new SystemClock();
     private readonly string _folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YuGiOhOverlay");
-    private readonly AssistantSettingsStore _settings;
     public IComboRepository Repository { get; }
     public MasterDuelMetaClient MasterDuelMeta { get; }
+    internal AssistantSettingsStore Settings { get; }
     public string ImagesFolder => Path.Combine(_folder, "artwork");
 
     public CompositionRoot()
     {
-        _settings = new(Path.Combine(_folder, "assistant.json"));
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("YuGiOhOverlay/2.0 (+https://github.com/GetMetamorph/YuGiOhOverlay)");
         Repository = new JsonComboRepository(Path.Combine(_folder, "combos.v3.json"), Path.Combine(_folder, "combos.v2.json"));
+        Settings = new AssistantSettingsStore(Path.Combine(_folder, "assistant.json"));
         MasterDuelMeta = new(_http, new MasterDuelMetaParser(), _clock);
     }
-
-    public Task<AssistantSettings> LoadSettingsAsync(CancellationToken ct) => _settings.LoadAsync(ct);
-    public Task SaveSettingsAsync(AssistantSettings settings, CancellationToken ct) => _settings.SaveAsync(settings, ct);
 
     public Task ObserveAsync(TargetWindow target, CaptureProfile profile, RecognitionOptions options,
         ComboCatalog catalog, IOverlayPresenter presenter, GuideSession guideSession, CaptureProfile? fieldProfile, CancellationToken ct) => Task.Run(async () =>
@@ -52,7 +49,8 @@ public sealed class CompositionRoot : IDisposable
         using var recognizer = new SiftHandRecognizer(images, options);
         var capture = new WindowCapture(target, profile, _clock, options.MaximumImagePixels);
         var engine = new RecommendationEngine(options.MinimumConfidence, TimeSpan.FromMilliseconds(options.MaximumAgeMilliseconds));
-        var fieldCapture = fieldProfile is null ? null : new WindowCapture(target, fieldProfile, _clock, options.MaximumImagePixels);
+        var fieldCapture = fieldProfile is null ? null : new WindowCapture(target, fieldProfile, _clock,
+            options.MaximumImagePixels, ObservationArea.AlliedField);
         await new ObserveHand(capture, recognizer, engine, presenter, _clock, options, guideSession, fieldCapture).RunAsync(catalog, ct);
     }, ct);
 

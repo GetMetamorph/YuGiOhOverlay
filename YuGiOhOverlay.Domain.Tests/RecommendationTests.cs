@@ -103,6 +103,50 @@ public sealed class StabilizationTests
         Assert.False(stabilizer.Observe(Frame(3), [RecommendationTests.Detection(), RecommendationTests.Detection(x: .4)]).IsStable);
     }
     [Fact]
+    public void IntermittentNeighborDoesNotHideConfirmedComboOrUnlockOtherRules()
+    {
+        var stabilizer = new HandStabilizer(_options);
+        var engine = new RecommendationEngine(.72, TimeSpan.FromSeconds(3));
+        var catalog = RecommendationTests.Catalog(RecommendationTests.Rule("a"),
+            RecommendationTests.Rule("both", 0, new("a", 1), new("b", 1)),
+            RecommendationTests.Rule("blocked") with { ExcludedCardIds = ["b"] });
+        var a = RecommendationTests.Detection();
+        var b = RecommendationTests.Detection("b", x: .6);
+        stabilizer.Observe(Frame(0), [a, b]);
+        stabilizer.Observe(Frame(1), [a]);
+        var partial = stabilizer.Observe(Frame(2), [b, a]);
+        Assert.False(partial.IsStable);
+        Assert.Equal("a", Assert.Single(engine.Recommend(catalog, partial, partial.ObservedAt)).Combo.Id);
+        stabilizer.Observe(Frame(3), [a, b]);
+        var complete = stabilizer.Observe(Frame(4), [a, b]);
+        Assert.Equal(2, engine.Recommend(catalog, complete, complete.ObservedAt).Count);
+        var removed = stabilizer.Observe(Frame(5), [b]);
+        Assert.Empty(engine.Recommend(catalog, removed, removed.ObservedAt));
+    }
+
+    [Fact]
+    public void SecondCopyMustEarnItsOwnConfirmationAndBestAlternativeIsReported()
+    {
+        var stabilizer = new HandStabilizer(_options);
+        var engine = new RecommendationEngine(.72, TimeSpan.FromSeconds(3));
+        var catalog = RecommendationTests.Catalog(RecommendationTests.Rule() with
+        {
+            Conditions = new([[new("a", 2)], [new("b", 1)]])
+        });
+        var a = RecommendationTests.Detection();
+        var second = RecommendationTests.Detection(x: .35);
+        var b = RecommendationTests.Detection("b", .8, .7);
+        for (int i = 0; i < 3; i++) stabilizer.Observe(Frame(i), [a, b]);
+        var partial = stabilizer.Observe(Frame(3), [second, b, a]);
+        var result = Assert.Single(engine.Recommend(catalog, partial, partial.ObservedAt));
+        Assert.Equal(new CardRequirement("b", 1), Assert.Single(result.MatchedStarters));
+        stabilizer.Observe(Frame(4), [a, second, b]);
+        var complete = stabilizer.Observe(Frame(5), [a, b, second]);
+        result = Assert.Single(engine.Recommend(catalog, complete, complete.ObservedAt));
+        Assert.Equal(new CardRequirement("a", 2), Assert.Single(result.MatchedStarters));
+    }
+
+    [Fact]
     public void InvalidOptionsFailBeforeObserving() =>
         Assert.Throws<ArgumentException>(() => (new RecognitionOptions { MinimumConfidence = double.NaN }).Validate());
 }

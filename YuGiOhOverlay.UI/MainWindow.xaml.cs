@@ -34,7 +34,7 @@ public partial class MainWindow : Window
         {
             if (_initialized) return;
             _initialized = true;
-            _settings = await _services.LoadSettingsAsync(_lifetime.Token);
+            _settings = await _services.Settings.LoadAsync(_lifetime.Token);
             SourceUrl.Text = _settings.SourceUrl;
             DiagnosticsCheck.IsChecked = _settings.Recognition.Diagnostics;
             CalibrationStatus.Text = _settings.Capture is null ? "Calibration requise" : "Profil mémorisé · vérifier la zone dans le jeu";
@@ -66,7 +66,7 @@ public partial class MainWindow : Window
             new Progress<string>(text => Message.Text = text), _lifetime.Token);
         await _services.Repository.SaveAsync(catalog, _lifetime.Token);
         _settings = _settings with { SourceUrl = url };
-        await _services.SaveSettingsAsync(_settings, _lifetime.Token);
+        await _services.Settings.SaveAsync(_settings, _lifetime.Token);
         SetCatalog(catalog);
         Message.Text = "Deck prêt. Les illustrations sont disponibles hors ligne.";
     });
@@ -95,36 +95,26 @@ public partial class MainWindow : Window
             ?? windows.FirstOrDefault(w => w.Title.Contains("Master Duel", StringComparison.OrdinalIgnoreCase));
     }
 
-    private async void Calibrate_Click(object sender, RoutedEventArgs e) => await CalibrateAsync(false);
-    private async void CalibrateField_Click(object sender, RoutedEventArgs e) => await CalibrateAsync(true);
-    private Task CalibrateAsync(bool field) => RunUiAsync(async () =>
+    private async void Calibrate_Click(object sender, RoutedEventArgs e) => await CalibrateAsync(ObservationArea.Hand);
+    private async void CalibrateField_Click(object sender, RoutedEventArgs e) => await CalibrateAsync(ObservationArea.AlliedField);
+    private Task CalibrateAsync(ObservationArea area) => RunUiAsync(async () =>
     {
-        await StopAsync();
         var target = TargetCombo.SelectedItem as TargetWindow ?? throw new InvalidOperationException("Choisis d’abord la fenêtre du jeu.");
-        var geometry = WindowCatalog.Geometry(target);
+        await StopAsync();
         _overlay.Hide();
-        var calibration = new CalibrationWindow(geometry, field,
-            (field ? _settings.FieldCapture : _settings.Capture)?.Hand,
-            (field ? _settings.Capture : _settings.FieldCapture)?.Hand);
-        bool? accepted;
-        Hide();
-        try { accepted = calibration.ShowDialog(); }
-        finally { if (!_closing) { Show(); Activate(); } }
-        if (accepted != true || calibration.Selection is not { } selection)
+        var field = area == ObservationArea.AlliedField;
+        if (CalibrationWindow.SelectRegion(this, target, area, _settings) is not { } selection)
         {
-            CalibrationMessage.Text = "Sélection annulée · zones enregistrées conservées.";
+            CalibrationMessage.Text = Message.Text = "Calibration annulée. Les zones enregistrées sont conservées.";
             return;
         }
-        if (WindowCatalog.Geometry(target) != geometry) throw new InvalidOperationException("La fenêtre a bougé. Recommencer la calibration.");
-        var profile = new CaptureProfile(selection, geometry.Width / (double)geometry.Height, geometry.Dpi);
-        var updated = _settings.WithCalibration(profile, field);
-        await _services.SaveSettingsAsync(updated, _lifetime.Token);
+        var updated = _settings.WithCalibration(selection.Profile, field);
+        await _services.Settings.SaveAsync(updated, _lifetime.Token);
         _settings = updated;
-        CalibrationStatus.Text = _settings.Capture is null ? "Calibration requise" : "Main mémorisée";
-        FieldCalibrationStatus.Text = _settings.FieldCapture is null ? "Terrain non calibré" : "Terrain allié mémorisé";
-        CalibrationMessage.Text = field ? "Terrain allié enregistré · la zone de main est conservée." : "Main enregistrée · la zone de terrain est conservée.";
-        Message.Text = CalibrationMessage.Text;
-    });
+        var status = field ? FieldCalibrationStatus : CalibrationStatus;
+        status.Text = $"{(field ? "Terrain allié" : "Main")} · {selection.Width} × {selection.Height} px · zone enregistrée";
+        CalibrationMessage.Text = Message.Text = "Calibration enregistrée. Lance l’observation pour utiliser la nouvelle zone.";
+    }, CalibrationMessage);
 
     private async void Start_Click(object sender, RoutedEventArgs e) => await RunUiAsync(async () =>
     {
@@ -134,7 +124,7 @@ public partial class MainWindow : Window
         var catalog = _catalog ?? throw new InvalidOperationException("Synchronise d’abord un deck.");
         if (catalog.Rules.Count == 0) throw new InvalidOperationException("Le catalogue ne contient aucun combo utilisable.");
         _settings = _settings with { Recognition = _settings.Recognition with { Diagnostics = DiagnosticsCheck.IsChecked == true } };
-        await _services.SaveSettingsAsync(_settings, _lifetime.Token);
+        await _services.Settings.SaveAsync(_settings, _lifetime.Token);
         _viewModel.Suspend();
         _viewModel.ClearDiagnostic();
         _overlay.Show();
@@ -197,20 +187,25 @@ public partial class MainWindow : Window
     private void Overlay_Click(object sender, RoutedEventArgs e) => _overlay.Show();
     private void ShowSettings() { Show(); WindowState = WindowState.Normal; Activate(); }
 
-    private async Task RunUiAsync(Func<Task> action)
+    private async Task RunUiAsync(Func<Task> action, System.Windows.Controls.TextBlock? errorStatus = null)
     {
         if (_busy || _closing) return;
         _busy = true;
         UpdateButtons();
         try { await action(); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex) { Message.Text = "Impossible de continuer : " + ex.Message; }
+        catch (Exception ex)
+        {
+            Message.Text = "Impossible de continuer : " + ex.Message;
+            if (errorStatus is not null) errorStatus.Text = "Zone non enregistrée · " + ex.Message;
+        }
         finally { _busy = false; UpdateButtons(); }
     }
 
     private void UpdateButtons()
     {
-        ConfigurationPanel.IsEnabled = !_busy && !_closing && _observationCancellation?.IsCancellationRequested != false;
+        ConfigurationPanel.IsEnabled = !_busy && !_closing;
+        CatalogPanel.IsEnabled = TargetPanel.IsEnabled = DiagnosticsCheck.IsEnabled = _observationCancellation?.IsCancellationRequested != false;
         StartButton.IsEnabled = !_busy && !_closing;
         DemoButton.IsEnabled = !_busy && !_closing;
     }

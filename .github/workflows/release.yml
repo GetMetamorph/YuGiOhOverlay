@@ -1,0 +1,52 @@
+name: Publish Windows release
+on:
+  pull_request:
+    branches: [release]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.pull_request.merged == true
+    uses: ./.github/workflows/windows.yml
+    with:
+      revision: ${{ github.event.pull_request.merge_commit_sha }}
+      version: 0.2.${{ github.run_number }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: v0.2.${{ github.run_number }}
+      REVISION: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YuGiOhOverlay-windows-x64
+          path: windows-x64
+      - name: Package the tested executable and prepare patch notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s windows-x64/YuGiOhOverlay.UI.exe
+          archive="YuGiOhOverlay-$TAG-windows-x64.zip"
+          (cd windows-x64 && zip -qr "../$archive" .)
+          sha256sum "$archive" > "$archive.sha256"
+          jq -r '.pull_request | (if (.body // "" | test("\\S")) then .body else .title end),
+            "", ("[Détails de la fusion #" + (.number | tostring) + "](" + .html_url + ")")' \
+            "$GITHUB_EVENT_PATH" > notes.md
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="YuGiOhOverlay-$TAG-windows-x64.zip"
+          gh release create "$TAG" "$archive" "$archive.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$REVISION" \
+            --title "YuGiOhOverlay $TAG" --notes-file notes.md

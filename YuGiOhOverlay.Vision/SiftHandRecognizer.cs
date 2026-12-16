@@ -62,7 +62,7 @@ public sealed class SiftHandRecognizer : ITargetedGameStateRecognizer, IDisposab
             Math.Sqrt(Math.Min(_options.UpscalePixelBudget, _options.MaximumImagePixels) / (double)(source.Width * source.Height))));
         using var scene = new Mat();
         Cv2.Resize(source, scene, new Size((int)(source.Width * scale), (int)(source.Height * scale)),
-            interpolation: InterpolationFlags.Cubic);
+            interpolation: source.Height < 240 ? InterpolationFlags.Linear : InterpolationFlags.Cubic);
         using var descriptors = new Mat();
         _features.DetectAndCompute(scene, null, out var points, descriptors);
         if (descriptors.Empty()) return [];

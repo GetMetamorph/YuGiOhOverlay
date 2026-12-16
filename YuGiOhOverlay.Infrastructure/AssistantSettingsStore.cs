@@ -13,8 +13,9 @@ public sealed record AssistantSettings(string SourceUrl, CaptureProfile? Capture
     {
         profile.Validate();
         var other = field ? Capture : FieldCapture;
-        if (other is not null && other.Hand.Overlap(profile.Hand) > 0)
-            throw new ArgumentException("La main et le terrain se chevauchent. Retrace la zone sans inclure la zone orange ; les zones enregistrées sont conservées.");
+        if (other is not null && other.Dpi == profile.Dpi && Math.Abs(other.AspectRatio / profile.AspectRatio - 1) <= .01
+            && other.Hand.Overlap(profile.Hand) > 1e-8)
+            throw new ArgumentException("La main et le terrain se chevauchent. Retrace la zone hors du cadre jaune. Les zones enregistrées sont conservées.");
         return field ? this with { FieldCapture = profile } : this with { Capture = profile };
     }
 
