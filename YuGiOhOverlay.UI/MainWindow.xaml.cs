@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private bool _busy;
     private bool _closing;
     private bool _canClose;
+    private bool _initialized;
 
     public MainWindow(CompositionRoot services)
     {
@@ -31,6 +32,8 @@ public partial class MainWindow : Window
         _overlay = new(_viewModel, ShowSettings, () => _observationCancellation?.Cancel());
         Loaded += async (_, _) => await RunUiAsync(async () =>
         {
+            if (_initialized) return;
+            _initialized = true;
             _settings = await _services.Settings.LoadAsync(_lifetime.Token);
             SourceUrl.Text = _settings.SourceUrl;
             DiagnosticsCheck.IsChecked = _settings.Recognition.Diagnostics;
@@ -102,16 +105,16 @@ public partial class MainWindow : Window
         var field = area == ObservationArea.AlliedField;
         if (CalibrationWindow.SelectRegion(this, target, area, _settings) is not { } selection)
         {
-            Message.Text = "Calibration annulée. Les zones enregistrées sont conservées.";
+            CalibrationMessage.Text = Message.Text = "Calibration annulée. Les zones enregistrées sont conservées.";
             return;
         }
-        var updated = _settings.WithCalibration(area, selection.Profile);
+        var updated = _settings.WithCalibration(selection.Profile, field);
         await _services.Settings.SaveAsync(updated, _lifetime.Token);
         _settings = updated;
         var status = field ? FieldCalibrationStatus : CalibrationStatus;
         status.Text = $"{(field ? "Terrain allié" : "Main")} · {selection.Width} × {selection.Height} px · zone enregistrée";
-        Message.Text = "Calibration enregistrée. Lance l’observation pour utiliser la nouvelle zone.";
-    }, area == ObservationArea.AlliedField ? FieldCalibrationStatus : CalibrationStatus);
+        CalibrationMessage.Text = Message.Text = "Calibration enregistrée. Lance l’observation pour utiliser la nouvelle zone.";
+    }, CalibrationMessage);
 
     private async void Start_Click(object sender, RoutedEventArgs e) => await RunUiAsync(async () =>
     {
@@ -123,6 +126,7 @@ public partial class MainWindow : Window
         _settings = _settings with { Recognition = _settings.Recognition with { Diagnostics = DiagnosticsCheck.IsChecked == true } };
         await _services.Settings.SaveAsync(_settings, _lifetime.Token);
         _viewModel.Suspend();
+        _viewModel.ClearDiagnostic();
         _overlay.Show();
         _overlay.SetPassive(true);
         _observationCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

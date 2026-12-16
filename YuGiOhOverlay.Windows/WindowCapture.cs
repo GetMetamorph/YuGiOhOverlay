@@ -18,27 +18,28 @@ public sealed record TargetWindow(nint Handle, uint ProcessId, string Title)
     public override string ToString() => Title;
 }
 public sealed record ClientGeometry(int X, int Y, int Width, int Height, uint Dpi);
-// "Hand" is the persisted rectangle name in assistant.json for both profiles.
-public sealed record CaptureProfile(NormalizedRect Hand, double AspectRatio, uint Dpi)
-{
-    public bool Matches(ClientGeometry geometry) => Hand.IsValid && AspectRatio > 0 && double.IsFinite(AspectRatio)
-        && Math.Abs(geometry.Width / (double)geometry.Height / AspectRatio - 1) <= 0.01 && Dpi == geometry.Dpi;
 
-    public Rectangle Bounds(ClientGeometry geometry)
+public static class CaptureProfileGeometry
+{
+    public static bool Matches(this CaptureProfile profile, ClientGeometry geometry) => profile.Hand.IsValid && profile.AspectRatio > 0 && double.IsFinite(profile.AspectRatio)
+        && Math.Abs(geometry.Width / (double)geometry.Height / profile.AspectRatio - 1) <= 0.01 && profile.Dpi == geometry.Dpi;
+
+    public static Rectangle Bounds(this CaptureProfile profile, ClientGeometry geometry)
     {
+        var roi = profile.Hand;
         // Round shared edges once so two adjacent regions stay adjacent on resize.
         int X(double x) => Math.Clamp((int)Math.Round(geometry.Width * x), 0, geometry.Width);
         int Y(double y) => Math.Clamp((int)Math.Round(geometry.Height * y), 0, geometry.Height);
-        return Rectangle.FromLTRB(X(Hand.X), Y(Hand.Y), X(Hand.X + Hand.Width), Y(Hand.Y + Hand.Height));
+        return Rectangle.FromLTRB(X(roi.X), Y(roi.Y), X(roi.X + roi.Width), Y(roi.Y + roi.Height));
     }
 
-    public Rectangle CaptureBounds(ClientGeometry geometry, int maximumPixels, ObservationArea area)
+    public static Rectangle CaptureBounds(this CaptureProfile profile, ClientGeometry geometry, int maximumPixels, ObservationArea area)
     {
         var field = area == ObservationArea.AlliedField;
-        if (!Matches(geometry))
+        if (!profile.Matches(geometry))
             throw new InvalidOperationException(field ? "recalibrer le terrain allié après le changement de ratio ou DPI"
                 : "recalibrer la main après le changement de ratio ou DPI");
-        var bounds = Bounds(geometry);
+        var bounds = profile.Bounds(geometry);
         if (bounds.Width < 1 || bounds.Height < 1 || (long)bounds.Width * bounds.Height > maximumPixels)
             throw new InvalidOperationException(field ? "zone de terrain allié invalide ou trop grande" : "zone de main invalide ou trop grande");
         return bounds;

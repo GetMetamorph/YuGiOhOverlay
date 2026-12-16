@@ -4,7 +4,9 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using YuGiOhOverlay.Application;
 using YuGiOhOverlay.Domain;
+using YuGiOhOverlay.Infrastructure;
 using YuGiOhOverlay.Windows;
 using Point = System.Windows.Point;
 
@@ -81,7 +83,7 @@ public sealed class CalibrationWindow : Window
         ShowHint((field ? "Trace ton terrain sans la main ni le terrain adverse."
             : "Trace toute ta main, illustrations comprises.")
             + (previous?.Matches(geometry) == true ? " Zone mémorisée en vert." : ""));
-        SourceInitialized += (_, _) => OverlayNative.Position(new WindowInteropHelper(this).Handle,
+        Loaded += (_, _) => OverlayNative.Position(new WindowInteropHelper(this).Handle,
             geometry.X, geometry.Y, geometry.Width, geometry.Height);
         KeyDown += (_, e) =>
         {

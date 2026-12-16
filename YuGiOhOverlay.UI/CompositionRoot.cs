@@ -24,7 +24,7 @@ public sealed class CompositionRoot : IDisposable
     {
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("YuGiOhOverlay/2.0 (+https://github.com/GetMetamorph/YuGiOhOverlay)");
         Repository = new JsonComboRepository(Path.Combine(_folder, "combos.v3.json"), Path.Combine(_folder, "combos.v2.json"));
-        Settings = new AssistantSettingsStore(_folder);
+        Settings = new AssistantSettingsStore(Path.Combine(_folder, "assistant.json"));
         MasterDuelMeta = new(_http, new MasterDuelMetaParser(), _clock);
     }
 

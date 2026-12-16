@@ -11,7 +11,6 @@
     <ProjectReference Include="../YuGiOhOverlay.Infrastructure/YuGiOhOverlay.Infrastructure.csproj" />
     <!-- Test the production presenter without starting the self-contained application. -->
     <Compile Include="../YuGiOhOverlay.UI/AssistantViewModel.cs" Link="AssistantViewModel.cs" />
-    <Compile Include="../YuGiOhOverlay.UI/AssistantSettings.cs" Link="AssistantSettings.cs" />
     <Compile Include="../YuGiOhOverlay.UI/CalibrationWindow.cs" Link="CalibrationWindow.cs" />
     <Compile Include="../YuGiOhOverlay.UI/OverlayNative.cs" Link="OverlayNative.cs" />
     <Compile Include="../YuGiOhOverlay.UI/GuideTextFormatter.cs" Link="GuideTextFormatter.cs" />

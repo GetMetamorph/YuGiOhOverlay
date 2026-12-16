@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using YuGiOhOverlay.Application;
 using YuGiOhOverlay.Domain;
+using YuGiOhOverlay.Infrastructure;
 using YuGiOhOverlay.Windows;
 
 namespace YuGiOhOverlay.UI.Tests;
@@ -48,19 +49,19 @@ public sealed class CalibrationTests
         var folder = Path.Combine(AppContext.BaseDirectory, "calibration-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var store = new AssistantSettingsStore(folder);
+            var store = new AssistantSettingsStore(Path.Combine(folder, "assistant.json"));
             var field = new CaptureProfile(new(.1, .4, .8, .35), 16d / 9, 144);
-            var settings = AssistantSettings.Default.WithCalibration(ObservationArea.AlliedField, field);
+            var settings = AssistantSettings.Default.WithCalibration(field, true);
             await store.SaveAsync(settings, default);
-            var loaded = await new AssistantSettingsStore(folder).LoadAsync(default);
+            var loaded = await new AssistantSettingsStore(Path.Combine(folder, "assistant.json")).LoadAsync(default);
             Assert.Equal(field, loaded.FieldCapture);
-            var both = loaded.WithCalibration(ObservationArea.Hand, Hand);
+            var both = loaded.WithCalibration(Hand, false);
             await store.SaveAsync(both, default);
             using var cancel = new CancellationTokenSource();
             cancel.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 store.SaveAsync(AssistantSettings.Default, cancel.Token));
-            Assert.Equal(both, await new AssistantSettingsStore(folder).LoadAsync(default));
+            Assert.Equal(both, await new AssistantSettingsStore(Path.Combine(folder, "assistant.json")).LoadAsync(default));
             Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
         }
         finally
@@ -124,11 +125,12 @@ public sealed class CalibrationTests
             await edit;
             Assert.True(configuration.IsVisible);
             Assert.NotNull(field);
-            await new AssistantSettingsStore(folder).SaveAsync(settings.WithCalibration(ObservationArea.AlliedField, field.Value.Profile), default);
-            var loaded = await new AssistantSettingsStore(folder).LoadAsync(default);
+            await new AssistantSettingsStore(Path.Combine(folder, "assistant.json")).SaveAsync(settings.WithCalibration(field.Value.Profile, true), default);
+            var loaded = await new AssistantSettingsStore(Path.Combine(folder, "assistant.json")).LoadAsync(default);
             Assert.Equal(hand, loaded.Capture);
             Assert.Equal(field.Value.Profile, loaded.FieldCapture);
-            var bounds = loaded.FieldCapture!.CaptureBounds(geometry, PixelLimit, ObservationArea.AlliedField);
+            var savedField = Assert.IsType<CaptureProfile>(loaded.FieldCapture);
+            var bounds = savedField.CaptureBounds(geometry, PixelLimit, ObservationArea.AlliedField);
             Assert.Equal((int)Math.Round(geometry.Width * 400d / 640), bounds.Width);
             Assert.Equal((int)Math.Round(geometry.Height * 120d / 400), bounds.Height);
             var cancel = dispatcher.InvokeAsync(() =>
@@ -181,7 +183,7 @@ public sealed class CalibrationTests
                 for (var attempt = 0; GetForegroundWindow() != game.Handle && attempt < 40; attempt++)
                     await Task.Delay(100);
                 Assert.True(GetForegroundWindow() == game.Handle, "La fenêtre de test doit rester au premier plan pour la capture GDI.");
-                var capture = new WindowCapture(game, loaded.FieldCapture, new Clock(), PixelLimit, ObservationArea.AlliedField);
+                var capture = new WindowCapture(game, savedField, new Clock(), PixelLimit, ObservationArea.AlliedField);
                 var frame = await capture.CaptureAsync(default);
                 using var stream = new MemoryStream(frame.Png);
                 var bitmap = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
